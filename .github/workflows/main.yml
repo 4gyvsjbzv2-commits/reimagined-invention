@@ -29,7 +29,10 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platform-tools platforms;android-33 build-tools;33.0.2"
+          packages: "platform-tools platforms;android-33 build-tools;33.0.2 ndk;23.2.8568313"
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
 
       - name: Extract project ZIP
         shell: bash
@@ -56,6 +59,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          SDK_PATH="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_PATH" || { echo "Android SDK path not found"; exit 1; }
           KEYSTORE_PATH="$HOME/.android/debug.keystore"
           mkdir -p "$HOME/.android" "$HOME/.config/godot"
           if [ ! -f "$KEYSTORE_PATH" ]; then
@@ -73,12 +78,14 @@ jobs:
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
-          export/android/android_sdk_path = "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          export/android/android_sdk_path = "$SDK_PATH"
           export/android/java_sdk_path = "$JAVA_HOME"
           export/android/debug_keystore = "$KEYSTORE_PATH"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           SETTINGS
+          echo "SDK_PATH=$SDK_PATH"
+          echo "JAVA_HOME=$JAVA_HOME"
 
       - name: Install Android build template and OpenXR loaders
         shell: bash
@@ -88,9 +95,10 @@ jobs:
           test -n "$TEMPLATE_ZIP" || { echo "android_source.zip not found"; exit 1; }
           mkdir -p "$PROJECT_DIR/android/build" "$PROJECT_DIR/android/plugins"
           unzip -o "$TEMPLATE_ZIP" -d "$PROJECT_DIR/android/build"
+          chmod +x "$PROJECT_DIR/android/build/gradlew" || true
           echo "4.1.3.stable" > "$PROJECT_DIR/android/.build_version"
           LOADER_URL="$(python3 - << 'PY'
-          import json, urllib.request, sys
+          import json, urllib.request
           url = "https://api.github.com/repos/GodotVR/godot_openxr_vendors/releases?per_page=100"
           req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "github-actions"})
           with urllib.request.urlopen(req, timeout=30) as resp:
@@ -111,9 +119,15 @@ jobs:
           if [ -n "$LOADER_URL" ]; then
             curl -fsSL -L "$LOADER_URL" -o /tmp/openxr_loaders.zip
             unzip -o /tmp/openxr_loaders.zip -d /tmp/openxr_loaders
-            find /tmp/openxr_loaders -type f \( -name "*.aar" -o -name "*.gdap" \) -exec cp -f {} "$PROJECT_DIR/android/plugins/" \;
+            find /tmp/openxr_loaders -maxdepth 4 -type f
+            PLUGIN_SRC="$(find /tmp/openxr_loaders -type d -name plugins -print -quit)"
+            if [ -n "$PLUGIN_SRC" ]; then
+              cp -rf "$PLUGIN_SRC/." "$PROJECT_DIR/android/plugins/"
+            else
+              find /tmp/openxr_loaders -type f \( -name "*.aar" -o -name "*.gdap" \) -exec cp -f {} "$PROJECT_DIR/android/plugins/" \;
+            fi
           fi
-          ls -la "$PROJECT_DIR/android/plugins"
+          find "$PROJECT_DIR/android/plugins" -type f
 
       - name: Import and validate project
         run: godot --headless --editor --path "$PROJECT_DIR" --quit
@@ -156,7 +170,6 @@ jobs:
           package/name="Vote Room VR"
           package/signed=true
           xr_features/xr_mode=1
-          xr_features/enable_meta_plugin=true
           xr_features/hand_tracking=0
           xr_features/passthrough=0
           screen/immersive_mode=true
@@ -169,7 +182,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$PROJECT_DIR/build"
-          godot --headless --path "$PROJECT_DIR" --export-debug "Android VR" "$PROJECT_DIR/build/VoteRoomVR.apk"
+          godot --headless --verbose --path "$PROJECT_DIR" --export-debug "Android VR" "$PROJECT_DIR/build/VoteRoomVR.apk"
           test -s "$PROJECT_DIR/build/VoteRoomVR.apk"
 
       - name: Upload compiled VR APK
