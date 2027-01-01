@@ -131,7 +131,6 @@ jobs:
           if [ -n "$LOADER_URL" ]; then
             curl -fsSL -L "$LOADER_URL" -o /tmp/openxr_loaders.zip
             unzip -o /tmp/openxr_loaders.zip -d /tmp/openxr_loaders
-            find /tmp/openxr_loaders -maxdepth 4 -type f
             PLUGIN_SRC="$(find /tmp/openxr_loaders -type d -name plugins -print -quit)"
             if [ -n "$PLUGIN_SRC" ]; then
               cp -rf "$PLUGIN_SRC/." "$PROJECT_DIR/android/plugins/"
@@ -192,10 +191,15 @@ jobs:
       - name: Export Android VR APK
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p "$PROJECT_DIR/build"
-          godot --headless --verbose --path "$PROJECT_DIR" --export-debug "Android VR" "$PROJECT_DIR/build/VoteRoomVR.apk"
-          test -s "$PROJECT_DIR/build/VoteRoomVR.apk"
+          godot --headless --path "$PROJECT_DIR" --export-debug "Android VR" "$PROJECT_DIR/build/VoteRoomVR.apk" 2>&1 | tee /tmp/godot_export.log
+          STATUS="${PIPESTATUS[0]}"
+          if [ "$STATUS" -ne 0 ] || [ ! -s "$PROJECT_DIR/build/VoteRoomVR.apk" ]; then
+            echo "=== FILTERED ERROR SUMMARY ==="
+            grep -E -C 2 "FAILURE|What went wrong|Execution failed|Exception|Could not|ERROR:|error:|BUILD FAILED" /tmp/godot_export.log | tail -n 80 || true
+            exit 1
+          fi
 
       - name: Upload compiled VR APK
         uses: actions/upload-artifact@v4
