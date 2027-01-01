@@ -1,0 +1,146 @@
+name: Build Vote Room VR APK (Godot 4.8)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install unzip
+        run: sudo apt-get update && sudo apt-get install -y unzip
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Extract project ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="VoteRoomVR_Godot48.zip"
+          test -f "$ZIP_FILE"
+          mkdir -p extracted
+          unzip -o "$ZIP_FILE" -d extracted
+          PROJECT_FILE="$(find extracted -type f -name project.godot -print -quit)"
+          test -n "$PROJECT_FILE" || { echo "project.godot not found"; find extracted -maxdepth 6 -type f; exit 1; }
+          PROJECT_DIR="$(cd "$(dirname "$PROJECT_FILE")" && pwd)"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Godot project: $PROJECT_DIR"
+
+      - name: Set up Godot 4.8 and export templates
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.8
+          use-dotnet: false
+          include-templates: true
+
+      - name: Configure Android editor settings and debug keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_PATH="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_PATH" || { echo "Android SDK path not found"; exit 1; }
+          KEYSTORE_PATH="$HOME/.android/debug.keystore"
+          mkdir -p "$HOME/.android" "$HOME/.config/godot"
+          if [ ! -f "$KEYSTORE_PATH" ]; then
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          cat > "$HOME/.config/godot/editor_settings-4.8.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$SDK_PATH"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$KEYSTORE_PATH"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS
+          cp -f "$HOME/.config/godot/editor_settings-4.8.tres" "$HOME/.config/godot/editor_settings-4.tres"
+
+      - name: Import and validate project
+        run: godot --headless --editor --path "$PROJECT_DIR" --quit
+
+      - name: Run headless smoke test
+        run: godot --headless --path "$PROJECT_DIR" --quit-after 5
+
+      - name: Create Android OpenXR export preset
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PROJECT_DIR/build"
+          cat > "$PROJECT_DIR/export_presets.cfg" <<PRESET
+          [preset.0]
+          name="Android VR"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/VoteRoomVR-Godot48.apk"
+          script_export_mode=2
+
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          gradle_build/export_format=0
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=1
+          version/name="1.0"
+          package/unique_name="com.voteroom.vr48"
+          package/name="Vote Room VR"
+          package/signed=true
+          xr_features/xr_mode=1
+          screen/immersive_mode=true
+          permissions/internet=false
+          PRESET
+
+      - name: Export Android VR APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PROJECT_DIR/build"
+          godot --headless --path "$PROJECT_DIR" --export-debug "Android VR" "$PROJECT_DIR/build/VoteRoomVR-Godot48.apk"
+          test -s "$PROJECT_DIR/build/VoteRoomVR-Godot48.apk"
+
+      - name: Upload compiled VR APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoteRoomVR-Godot48-APK
+          path: ${{ env.PROJECT_DIR }}/build/VoteRoomVR-Godot48.apk
+          if-no-files-found: error
+          retention-days: 14
