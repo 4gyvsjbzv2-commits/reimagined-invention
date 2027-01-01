@@ -196,8 +196,11 @@ jobs:
           godot --headless --path "$PROJECT_DIR" --export-debug "Android VR" "$PROJECT_DIR/build/VoteRoomVR.apk" 2>&1 | tee /tmp/godot_export.log
           STATUS="${PIPESTATUS[0]}"
           if [ "$STATUS" -ne 0 ] || [ ! -s "$PROJECT_DIR/build/VoteRoomVR.apk" ]; then
-            echo "=== FILTERED ERROR SUMMARY ==="
-            grep -E -C 2 "FAILURE|What went wrong|Execution failed|Exception|Could not|ERROR:|error:|BUILD FAILED" /tmp/godot_export.log | tail -n 80 || true
+            echo "=== DIRECT GRADLE DIAGNOSTIC ==="
+            ls -la "$PROJECT_DIR/android/build" || true
+            SDK_PATH="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+            echo "sdk.dir=$SDK_PATH" > "$PROJECT_DIR/android/build/local.properties"
+            (cd "$PROJECT_DIR/android/build" && ./gradlew assembleStandardDebug --no-daemon --stacktrace 2>&1 | tail -n 100) || true
             exit 1
           fi
 
