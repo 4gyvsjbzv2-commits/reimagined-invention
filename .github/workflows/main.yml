@@ -20,24 +20,23 @@ jobs:
       - name: Install unzip
         run: sudo apt-get update && sudo apt-get install -y unzip
 
-      - name: Extract all ZIP archives and locate Godot project
+      - name: Extract ZIP archives and locate Godot project
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p extracted
-          find . -maxdepth 1 -type f -iname '*.zip' -print -quit | grep -q . || {
+          mapfile -d '' archives < <(find . -maxdepth 1 -type f -iname '*.zip' -print0)
+          if [ "${#archives[@]}" -eq 0 ]; then
             echo "No ZIP archive found in repository root"
             exit 1
-          }
+          fi
 
-          while IFS= read -r -d '' archive; do
-            echo "Extracting: $archive"
+          for archive in "${archives[@]}"; do
             destination="extracted/$(basename "$archive" .zip)"
             mkdir -p "$destination"
             unzip -o "$archive" -d "$destination"
-          done < <(find . -path './extracted' -prune -o -type f -iname '*.zip' -print0)
+          done
 
-          # Extract nested ZIP files until no unprocessed archives remain.
           for pass in 1 2 3 4 5; do
             mapfile -d '' nested < <(find extracted -type f -iname '*.zip' -print0)
             [ "${#nested[@]}" -gt 0 ] || break
@@ -52,12 +51,12 @@ jobs:
           PROJECT_FILE="$(find extracted -type f -name project.godot -print -quit)"
           if [ -z "$PROJECT_FILE" ]; then
             echo "project.godot not found. Extracted files:"
-            find extracted -maxdepth 5 -type f -print
+            find extracted -maxdepth 7 -type f -print
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
-          echo "Godot project found at: $PROJECT_DIR"
+          echo "Found project: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Godot 4.1.3 and export templates
@@ -102,12 +101,28 @@ jobs:
           EOF
 
       - name: Export Linux build
-        run: godot --headless --path "$PROJECT_DIR" --export-release "Linux/X11" "$PROJECT_DIR/build/VoteRoom.x86_64"
+        run: |
+          godot --headless --path "$PROJECT_DIR" --export-release "Linux/X11" "$PROJECT_DIR/build/VoteRoom.x86_64"
+          test -s "$PROJECT_DIR/build/VoteRoom.x86_64"
+
+      - name: Locate and verify export
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXECUTABLE="$(find "$PROJECT_DIR" -type f -name 'VoteRoom.x86_64' -size +0c -print -quit)"
+          if [ -z "$EXECUTABLE" ]; then
+            echo "Export executable not found. Project build contents:"
+            find "$PROJECT_DIR" -maxdepth 4 -type f -print
+            exit 1
+          fi
+          echo "EXPORT_DIR=$(dirname "$EXECUTABLE")" >> "$GITHUB_ENV"
+          echo "Verified export: $EXECUTABLE"
+          ls -lah "$(dirname "$EXECUTABLE")"
 
       - name: Upload compiled build
         uses: actions/upload-artifact@v4
         with:
           name: VoteRoom-Linux-x86_64
-          path: ${{ env.PROJECT_DIR }}/build/
+          path: ${{ env.EXPORT_DIR }}/
           if-no-files-found: error
           retention-days: 14
