@@ -84,8 +84,6 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           SETTINGS
-          echo "SDK_PATH=$SDK_PATH"
-          echo "JAVA_HOME=$JAVA_HOME"
 
       - name: Install Android build template and OpenXR loaders
         shell: bash
@@ -184,13 +182,22 @@ jobs:
           package/unique_name="com.voteroom.vr"
           package/name="Vote Room VR"
           package/signed=true
+          plugins/GodotOpenXRMeta=true
           xr_features/xr_mode=1
+          xr_features/enable_meta_plugin=true
           xr_features/hand_tracking=0
           xr_features/passthrough=0
           screen/immersive_mode=true
           permissions/internet=false
           PRESET
-          test -d "$PROJECT_DIR/build"
+          for gdap in "$PROJECT_DIR"/android/plugins/*.gdap; do
+            if [ -f "$gdap" ]; then
+              pname="$(basename "$gdap" .gdap)"
+              echo "Detected plugin: $pname"
+              grep -q "^plugins/$pname=" "$PROJECT_DIR/export_presets.cfg" || echo "plugins/$pname=true" >> "$PROJECT_DIR/export_presets.cfg"
+            fi
+          done
+          cat "$PROJECT_DIR/export_presets.cfg"
 
       - name: Export Android VR APK
         shell: bash
