@@ -52,7 +52,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$PROJECT_DIR/build"
-          EXPORT_FILE="$PROJECT_DIR/build/VoteRoom.x86_64"
+          EXPORT_FILE="$(realpath -m "$PROJECT_DIR/build/VoteRoom.x86_64")"
+
           cat > "$PROJECT_DIR/export_presets.cfg" <<PRESET
           [preset.0]
           name="Linux/X11"
@@ -67,18 +68,12 @@ jobs:
           script_export_mode=2
 
           [preset.0.options]
-          custom_template/debug=""
-          custom_template/release=""
-          debug/export_console_wrapper=false
           binary_format/64_bits=true
           binary_format/embed_pck=true
-          texture_format/bptc=false
-          texture_format/s3tc=true
-          texture_format/etc=false
           PRESET
+
+          echo "Export path: $EXPORT_FILE"
           test -d "$PROJECT_DIR/build"
-          echo "Export directory: $PROJECT_DIR/build"
-          ls -ld "$PROJECT_DIR/build"
 
       - name: Export Linux build
         shell: bash
