@@ -131,6 +131,7 @@ jobs:
           if [ -n "$LOADER_URL" ]; then
             curl -fsSL -L "$LOADER_URL" -o /tmp/openxr_loaders.zip
             unzip -o /tmp/openxr_loaders.zip -d /tmp/openxr_loaders
+            find /tmp/openxr_loaders -maxdepth 4 -type f
             PLUGIN_SRC="$(find /tmp/openxr_loaders -type d -name plugins -print -quit)"
             if [ -n "$PLUGIN_SRC" ]; then
               cp -rf "$PLUGIN_SRC/." "$PROJECT_DIR/android/plugins/"
@@ -197,10 +198,9 @@ jobs:
           STATUS="${PIPESTATUS[0]}"
           if [ "$STATUS" -ne 0 ] || [ ! -s "$PROJECT_DIR/build/VoteRoomVR.apk" ]; then
             echo "=== DIRECT GRADLE DIAGNOSTIC ==="
-            ls -la "$PROJECT_DIR/android/build" || true
             SDK_PATH="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
             echo "sdk.dir=$SDK_PATH" > "$PROJECT_DIR/android/build/local.properties"
-            (cd "$PROJECT_DIR/android/build" && ./gradlew assembleStandardDebug --no-daemon --stacktrace 2>&1 | tail -n 100) || true
+            (cd "$PROJECT_DIR/android/build" && ./gradlew assembleStandardDebug --no-daemon --console=plain) || true
             exit 1
           fi
 
