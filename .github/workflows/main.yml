@@ -30,7 +30,7 @@ jobs:
           unzip -o "$ZIP_FILE" -d extracted
           PROJECT_FILE="$(find extracted -type f -name project.godot -print -quit)"
           test -n "$PROJECT_FILE" || { echo "project.godot not found"; find extracted -maxdepth 6 -type f; exit 1; }
-          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+          PROJECT_DIR="$(cd "$(dirname "$PROJECT_FILE")" && pwd)"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Godot project: $PROJECT_DIR"
 
@@ -52,8 +52,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$PROJECT_DIR/build"
-          EXPORT_FILE="$(realpath -m "$PROJECT_DIR/build/VoteRoom.x86_64")"
-
           cat > "$PROJECT_DIR/export_presets.cfg" <<PRESET
           [preset.0]
           name="Linux/X11"
@@ -64,16 +62,22 @@ jobs:
           export_filter="all_resources"
           include_filter=""
           exclude_filter=""
-          export_path="$EXPORT_FILE"
+          export_path="build/VoteRoom.x86_64"
           script_export_mode=2
 
           [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          debug/export_console_wrapper=false
           binary_format/64_bits=true
           binary_format/embed_pck=true
+          texture_format/bptc=false
+          texture_format/s3tc=true
+          texture_format/etc=false
           PRESET
-
-          echo "Export path: $EXPORT_FILE"
           test -d "$PROJECT_DIR/build"
+          echo "Export directory: $PROJECT_DIR/build"
+          ls -ld "$PROJECT_DIR/build"
 
       - name: Export Linux build
         shell: bash
